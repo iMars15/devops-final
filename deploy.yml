@@ -1,0 +1,77 @@
+---
+- name: Deploy DevOps Final stack
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  vars:
+    project_dir: /opt/devops-final
+
+  tasks:
+    - name: Install Docker
+      ansible.builtin.package:
+        name: docker.io
+        state: present
+
+    - name: Ensure Docker service is running
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create project directory
+      ansible.builtin.file:
+        path: "{{ project_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy project files
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ project_dir }}/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: docker-compose.yml, dest: docker-compose.yml }
+        - { src: prometheus.yml, dest: prometheus.yml }
+        - { src: Dockerfile, dest: Dockerfile }
+        - { src: package.json, dest: package.json }
+        - { src: package-lock.json, dest: package-lock.json }
+      notify: Restart stack
+
+    - name: Copy application source
+      ansible.builtin.copy:
+        src: src/
+        dest: "{{ project_dir }}/src/"
+        mode: "0644"
+      notify: Restart stack
+
+    - name: Create Grafana provisioning directory
+      ansible.builtin.file:
+        path: "{{ project_dir }}/grafana/provisioning/datasources"
+        state: directory
+        mode: "0755"
+
+    - name: Copy Grafana datasource configuration
+      ansible.builtin.copy:
+        src: grafana/provisioning/datasources/prometheus.yml
+        dest: "{{ project_dir }}/grafana/provisioning/datasources/prometheus.yml"
+        mode: "0644"
+      notify: Restart stack
+
+    - name: Start stack
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: "{{ project_dir }}"
+      register: compose_up
+      changed_when: >-
+        'Created' in compose_up.stderr or
+        'Started' in compose_up.stderr or
+        'Recreated' in compose_up.stderr
+
+  handlers:
+    - name: Restart stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --build
+        chdir: "{{ project_dir }}"
+      changed_when: true
